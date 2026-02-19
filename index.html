@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard OT — Órdenes de Trabajo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #1f2d45;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #7c3aed;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --green: #10b981;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    background: radial-gradient(ellipse at 20% 20%, rgba(0,212,255,0.04) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 80%, rgba(124,58,237,0.04) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* LOADING */
+  #loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    gap: 20px;
+  }
+  #loading p { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+  .spinner { width: 40px; height: 40px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #dashboard { display: none; }
+
+  /* HEADER */
+  header { padding: 40px 0 32px; border-bottom: 1px solid var(--border); margin-bottom: 40px; }
+  .header-inner { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+  .logo-area h1 { font-size: clamp(28px, 4vw, 48px); font-weight: 800; letter-spacing: -1px; line-height: 1; }
+  .logo-area h1 span { color: var(--accent); }
+  .logo-area p { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--muted); margin-top: 8px; letter-spacing: 2px; text-transform: uppercase; }
+  .header-stats { display: flex; gap: 24px; flex-wrap: wrap; }
+  .header-stat { text-align: right; }
+  .header-stat .val { font-size: 32px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .header-stat .lbl { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+
+  /* FILTER */
+  .year-filter { display: flex; gap: 8px; margin-bottom: 32px; flex-wrap: wrap; align-items: center; }
+  .year-filter span { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; margin-right: 8px; }
+  .year-btn { background: var(--surface); border: 1px solid var(--border); color: var(--muted); padding: 8px 20px; border-radius: 4px; cursor: pointer; font-family: 'Space Mono', monospace; font-size: 12px; font-weight: 700; letter-spacing: 1px; transition: all 0.2s; }
+  .year-btn:hover, .year-btn.active { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+
+  /* KPIs */
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 24px; position: relative; overflow: hidden; transition: transform 0.2s, border-color 0.2s; }
+  .kpi-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .kpi-card.blue::before { background: var(--accent); }
+  .kpi-card.orange::before { background: var(--accent2); }
+  .kpi-card.purple::before { background: var(--accent3); }
+  .kpi-card.green::before { background: var(--green); }
+  .kpi-label { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px; }
+  .kpi-value { font-size: 40px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+  .kpi-card.blue .kpi-value { color: var(--accent); }
+  .kpi-card.orange .kpi-value { color: var(--accent2); }
+  .kpi-card.purple .kpi-value { color: var(--accent3); }
+  .kpi-card.green .kpi-value { color: var(--green); }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+
+  /* CHARTS */
+  .charts-grid { display: grid; gap: 20px; margin-bottom: 20px; }
+  .charts-row-2 { grid-template-columns: 1fr 1fr; }
+  .charts-row-3 { grid-template-columns: 2fr 1fr; }
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 24px; }
+  .chart-title { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 20px; display: flex; align-items: center; gap: 8px; }
+  .chart-title::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .chart-wrap { position: relative; height: 280px; }
+  .chart-wrap.tall { height: 360px; }
+
+  /* TRIMESTRES */
+  .trim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 8px; }
+  .trim-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 16px; text-align: center; transition: all 0.2s; }
+  .trim-item:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .trim-item .t-label { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+  .trim-item .t-year { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .trim-item .t-val { font-size: 28px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .trim-item .t-bar { height: 3px; background: var(--border); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .trim-item .t-bar-fill { height: 100%; background: var(--accent); border-radius: 2px; }
+
+  /* STATUS */
+  .status-list { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+  .status-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--surface2); border-radius: 6px; border: 1px solid var(--border); }
+  .status-name { font-size: 13px; font-weight: 600; }
+  .status-count { font-family: 'Space Mono', monospace; font-size: 18px; font-weight: 700; margin-left: 16px; }
+  .status-bar { height: 2px; background: var(--border); border-radius: 1px; margin-top: 6px; overflow: hidden; }
+  .status-bar-fill { height: 100%; border-radius: 1px; }
+
+  footer { border-top: 1px solid var(--border); padding: 24px 0; margin-top: 40px; text-align: center; font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+  .kpi-card, .chart-card { animation: fadeUp 0.5s ease forwards; }
+
+  @media (max-width: 768px) {
+    .charts-row-2, .charts-row-3 { grid-template-columns: 1fr; }
+    .trim-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <p>Cargando datos...</p>
+</div>
+
+<div id="dashboard">
+<div class="container">
+  <header>
+    <div class="header-inner">
+      <div class="logo-area">
+        <h1>Dashboard <span>OT</span></h1>
+        <p id="headerSub">Órdenes de Trabajo</p>
+      </div>
+      <div class="header-stats">
+        <div class="header-stat">
+          <div class="val" id="headerTotal">—</div>
+          <div class="lbl">Total OTs</div>
+        </div>
+        <div class="header-stat">
+          <div class="val" id="headerTasa" style="color:#10b981">—</div>
+          <div class="lbl">Tasa cierre</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="year-filter">
+    <span>Filtrar:</span>
+    <button class="year-btn active" data-year="all" onclick="filterYear(this)">Todos</button>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card blue"><div class="kpi-label">Total OTs</div><div class="kpi-value" id="kpiTotal">—</div><div class="kpi-sub">Órdenes registradas</div></div>
+    <div class="kpi-card green"><div class="kpi-label">Cerradas</div><div class="kpi-value" id="kpiClosed">—</div><div class="kpi-sub" id="kpiClosedPct">—</div></div>
+    <div class="kpi-card orange"><div class="kpi-label">Clientes</div><div class="kpi-value" id="kpiClientes">—</div><div class="kpi-sub">Empresas activas</div></div>
+    <div class="kpi-card purple"><div class="kpi-label">Categorías</div><div class="kpi-value" id="kpiCategorias">—</div><div class="kpi-sub">Tipos de trabajo</div></div>
+  </div>
+
+  <div class="chart-card" style="margin-bottom:20px">
+    <div class="chart-title">OTs por Año y Trimestre</div>
+    <div class="trim-grid" id="trimGrid"></div>
+  </div>
+
+  <div class="charts-grid charts-row-3" style="margin-bottom:20px">
+    <div class="chart-card">
+      <div class="chart-title">OTs por Mes</div>
+      <div class="chart-wrap"><canvas id="chartMes"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Estado de OTs</div>
+      <div class="status-list" id="statusList"></div>
+    </div>
+  </div>
+
+  <div class="charts-grid charts-row-2" style="margin-bottom:20px">
+    <div class="chart-card">
+      <div class="chart-title">Top 10 Clientes</div>
+      <div class="chart-wrap tall"><canvas id="chartClientes"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Categoría de Trabajo</div>
+      <div class="chart-wrap tall"><canvas id="chartCategoria"></canvas></div>
+    </div>
+  </div>
+
+  <div class="chart-card" style="margin-bottom:20px">
+    <div class="chart-title">Top 15 Activos / Embarcaciones</div>
+    <div class="chart-wrap"><canvas id="chartActivos"></canvas></div>
+  </div>
+
+  <footer id="footerTxt">Dashboard OT</footer>
+</div>
+</div>
+
+<script>
+Chart.defaults.color = '#64748b';
+Chart.defaults.borderColor = '#1f2d45';
+Chart.defaults.font.family = "'Space Mono', monospace";
+Chart.defaults.font.size = 11;
+
+const COLORS = ['#00d4ff','#7c3aed','#ff6b35','#10b981','#f59e0b','#e879f9','#34d399'];
+const MESES_ES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+
+let allRows = [];
+let charts = {};
+
+// ── CARGAR CSV ──────────────────────────────────────────────
+Papa.parse('ot_limpio_powerbi.csv', {
+  download: true,
+  header: true,
+  skipEmptyLines: true,
+  complete(results) {
+    allRows = results.data;
+    init();
+  },
+  error() {
+    document.getElementById('loading').innerHTML =
+      `<p style="color:#ff6b35;font-family:'Space Mono',monospace;font-size:12px;text-align:center;line-height:2">
+        ⚠ No se pudo cargar el CSV.<br>
+        Asegurate de que <strong>ot_limpio_powerbi.csv</strong><br>
+        esté en la misma carpeta que index.html.
+      </p>`;
+  }
+});
+
+// ── INIT ────────────────────────────────────────────────────
+function init() {
+  const years = [...new Set(allRows.map(r => r.Año))].filter(Boolean).sort();
+  const filterDiv = document.querySelector('.year-filter');
+
+  years.forEach(y => {
+    const btn = document.createElement('button');
+    btn.className = 'year-btn';
+    btn.dataset.year = y;
+    btn.textContent = y;
+    btn.onclick = function() { filterYear(this); };
+    filterDiv.appendChild(btn);
+  });
+
+  document.getElementById('headerSub').textContent = `Órdenes de Trabajo — ${years.join(' / ')}`;
+  document.getElementById('footerTxt').textContent = `Dashboard OT · ${years[0]} – ${years[years.length-1]} · ${allRows.length} registros`;
+
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+
+  render('all');
+}
+
+// ── FILTER ──────────────────────────────────────────────────
+function filterYear(btn) {
+  document.querySelectorAll('.year-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render(btn.dataset.year);
+}
+
+// ── AGGREGATE ───────────────────────────────────────────────
+function aggregate(rows) {
+  const total = rows.length;
+  const closed = rows.filter(r => r.estado === 'CERRADO').length;
+
+  // Trimestres
+  const trimMap = {};
+  rows.forEach(r => {
+    const key = `${r.Año}||T${r.Trimestre}`;
+    if (!trimMap[key]) trimMap[key] = { label: `T${r.Trimestre}`, year: r.Año, val: 0 };
+    trimMap[key].val++;
+  });
+  const trimestres = Object.values(trimMap).sort((a,b) =>
+    a.year !== b.year ? a.year - b.year : a.label.localeCompare(b.label));
+
+  // Meses ordenados 1-12
+  const mesMap = {};
+  rows.forEach(r => { const n = parseInt(r.Mes); mesMap[n] = (mesMap[n]||0)+1; });
+  const meses = Array.from({length:12}, (_,i) => ({ mes: MESES_ES[i], val: mesMap[i+1]||0 }));
+
+  // Estado
+  const estadoColors = { 'CERRADO':'#10b981','ABIERTO':'#f59e0b','OC PENDIENTE':'#ff6b35','EVALUACION TECNICA':'#7c3aed' };
+  const estadoMap = {};
+  rows.forEach(r => { estadoMap[r.estado] = (estadoMap[r.estado]||0)+1; });
+  const estado = Object.entries(estadoMap)
+    .map(([name,val]) => ({ name, val, color: estadoColors[name]||'#64748b' }))
+    .sort((a,b) => b.val-a.val);
+
+  // Clientes top 10
+  const clienteMap = {};
+  rows.forEach(r => { const k = (r.apellidos_y_nombres||'').trim(); clienteMap[k] = (clienteMap[k]||0)+1; });
+  const clientes = Object.entries(clienteMap)
+    .map(([name,val]) => ({ name: name.substring(0,28), val }))
+    .sort((a,b) => b.val-a.val).slice(0,10);
+
+  // Categorías
+  const catMap = {};
+  rows.forEach(r => { catMap[r.Categoria_Trabajo] = (catMap[r.Categoria_Trabajo]||0)+1; });
+  const categorias = Object.entries(catMap)
+    .map(([name,val]) => ({ name, val }))
+    .sort((a,b) => b.val-a.val);
+
+  // Activos top 15
+  const activoMap = {};
+  rows.forEach(r => { activoMap[r.desc_activo] = (activoMap[r.desc_activo]||0)+1; });
+  const activos = Object.entries(activoMap)
+    .map(([name,val]) => ({ name, val }))
+    .sort((a,b) => b.val-a.val).slice(0,15);
+
+  return {
+    total, closed, trimestres, meses, estado, clientes, categorias, activos,
+    uniqueClientes: new Set(rows.map(r=>(r.apellidos_y_nombres||'').trim())).size,
+    uniqueCategorias: new Set(rows.map(r=>r.Categoria_Trabajo)).size
+  };
+}
+
+// ── RENDER ──────────────────────────────────────────────────
+function render(yearKey) {
+  const rows = yearKey === 'all' ? allRows : allRows.filter(r => r.Año == yearKey);
+  const d = aggregate(rows);
+
+  // Header
+  document.getElementById('headerTotal').textContent = d.total;
+  document.getElementById('headerTasa').textContent = Math.round(d.closed/d.total*100) + '%';
+
+  // KPIs
+  document.getElementById('kpiTotal').textContent = d.total;
+  document.getElementById('kpiClosed').textContent = d.closed;
+  document.getElementById('kpiClosedPct').textContent = Math.round(d.closed/d.total*100) + '% del total';
+  document.getElementById('kpiClientes').textContent = d.uniqueClientes;
+  document.getElementById('kpiCategorias').textContent = d.uniqueCategorias;
+
+  // Trimestres
+  const maxTrim = Math.max(...d.trimestres.map(t=>t.val));
+  document.getElementById('trimGrid').innerHTML = d.trimestres.map(t => `
+    <div class="trim-item">
+      <div class="t-label">${t.label}</div>
+      <div class="t-year">${t.year}</div>
+      <div class="t-val">${t.val}</div>
+      <div class="t-bar"><div class="t-bar-fill" style="width:${Math.round(t.val/maxTrim*100)}%"></div></div>
+    </div>`).join('');
+
+  // Estado
+  const maxEst = Math.max(...d.estado.map(e=>e.val));
+  document.getElementById('statusList').innerHTML = d.estado.filter(e=>e.val>0).map(e => `
+    <div class="status-item">
+      <div style="flex:1">
+        <div class="status-name" style="color:${e.color}">${e.name}</div>
+        <div class="status-bar"><div class="status-bar-fill" style="width:${Math.round(e.val/maxEst*100)}%;background:${e.color}"></div></div>
+      </div>
+      <div class="status-count" style="color:${e.color}">${e.val}</div>
+    </div>`).join('');
+
+  // Destruir charts anteriores
+  Object.values(charts).forEach(c => c && c.destroy());
+  charts = {};
+
+  // MESES
+  const maxMes = Math.max(...d.meses.map(m=>m.val));
+  charts.mes = new Chart(document.getElementById('chartMes'), {
+    type: 'bar',
+    data: {
+      labels: d.meses.map(m=>m.mes),
+      datasets: [{ data: d.meses.map(m=>m.val), backgroundColor: d.meses.map(m => m.val===maxMes ? '#00d4ff' : 'rgba(0,212,255,0.25)'), borderRadius: 4, borderSkipped: false }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false}}, y:{grid:{color:'#1f2d45'},beginAtZero:true} } }
+  });
+
+  // CLIENTES
+  charts.clientes = new Chart(document.getElementById('chartClientes'), {
+    type: 'bar',
+    data: {
+      labels: d.clientes.map(c=>c.name),
+      datasets: [{ data: d.clientes.map(c=>c.val), backgroundColor:'rgba(0,212,255,0.3)', borderColor:'#00d4ff', borderWidth:1, borderRadius:4 }]
+    },
+    options: { indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{color:'#1f2d45'},beginAtZero:true}, y:{grid:{display:false},ticks:{font:{size:10}}} } }
+  });
+
+  // CATEGORIAS
+  charts.categoria = new Chart(document.getElementById('chartCategoria'), {
+    type: 'doughnut',
+    data: { labels: d.categorias.map(c=>c.name), datasets:[{ data:d.categorias.map(c=>c.val), backgroundColor:COLORS, borderColor:'#111827', borderWidth:2, hoverOffset:8 }] },
+    options: { responsive:true, maintainAspectRatio:false, cutout:'60%', plugins:{ legend:{position:'bottom',labels:{padding:14,font:{size:10},boxWidth:10}} } }
+  });
+
+  // ACTIVOS
+  charts.activos = new Chart(document.getElementById('chartActivos'), {
+    type: 'bar',
+    data: {
+      labels: d.activos.map(a=>a.name),
+      datasets: [{ data: d.activos.map(a=>a.val), backgroundColor:'rgba(255,107,53,0.3)', borderColor:'#ff6b35', borderWidth:1, borderRadius:4 }]
+    },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false},ticks:{font:{size:9}}}, y:{grid:{color:'#1f2d45'},beginAtZero:true} } }
+  });
+}
+</script>
+</body>
+</html>
